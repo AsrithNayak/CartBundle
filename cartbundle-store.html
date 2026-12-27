@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CartBundle store</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef2f5;--card:#fff;--ink:#17232e;--mute:#5d6b77;--line:#d5dde3}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#1a242d;--ink:#e8eef2;--mute:#9aa9b5;--line:#31404c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{background:#14324a;color:#fff;padding:14px 20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+header b{font-size:1.4rem;margin-right:auto}
+input,button{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer;font-weight:600}.buy{background:#ffc43d;border-color:#ffc43d;color:#17232e}
+main{display:grid;grid-template-columns:1fr 300px;gap:16px;padding:16px;max-width:1100px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+section,aside,.item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}
+aside{align-self:start;position:sticky;top:8px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;margin-top:12px}
+.item{text-align:center}.item i{font-size:3rem;font-style:normal;display:block}.item p{margin:4px 0}
+.line{display:flex;justify-content:space-between;gap:8px;margin:6px 0}
+#ok{color:#168a5b;font-weight:700}small,ol{color:var(--mute)}h3{margin:0 0 8px}
+</style>
+</head>
+<body>
+<header><b>CartBundle</b>
+<label>Voucher amount ₹ <input id="target" type="number" value="1000" style="width:100px"></label>
+<input id="search" placeholder="Search products" aria-label="Search products">
+<span id="badge"></span></header>
+<main>
+<div>
+<section><h3>Unlock your voucher</h3><div id="deal" aria-live="polite"></div>
+<details><summary>How we found this (two pointers)</summary><ol id="trace"></ol></details></section>
+<div id="grid"></div>
+</div>
+<aside><h3>Your cart</h3><div id="cart"></div><div id="ok" aria-live="polite"></div>
+<small>The voucher unlocks when two different products in your cart add up to exactly the voucher amount.</small></aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+// Kept sorted by price, as the two-pointer technique requires.
+const products=[["Phone case","📱",100],["USB cable","🔌",200],["Mouse","🖱️",300],["Power bank","🔋",400],["Water bottle","🧴",400],["Earbuds","🎧",600],["Backpack","🎒",700],["Keyboard","⌨️",800],["Smartwatch","⌚",1400],["Speaker","🔊",1900]]
+  .map(([name,icon,price],id)=>({id,name,icon,price}));
+const cart=new Map();
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function button(text,fn,cls){const b=el("button",text,cls);b.onclick=fn;return b}
+function change(id,by){const q=(cart.get(id)||0)+by;q>0?cart.set(id,q):cart.delete(id);renderCart()}
+function findPair(target){
+  let l=0,r=products.length-1;const steps=[];
+  while(l<r){
+    const a=products[l],b=products[r],sum=a.price+b.price;
+    const note=sum===target?"match":sum<target?"too low, move left pointer":"too high, move right pointer";
+    steps.push(`₹${a.price} + ₹${b.price} = ₹${sum}: ${note}`);
+    if(sum===target)return {pair:[a,b],steps};
+    sum<target?l++:r--;
+  }
+  return {pair:null,steps};
+}
+function renderDeal(){
+  const t=+$("target").value,{pair,steps}=findPair(t);
+  $("trace").replaceChildren(...steps.map(s=>el("li",s)));
+  if(!pair){$("deal").replaceChildren(el("p",`No two products add up to ₹${t}. Try another amount.`));return}
+  const [a,b]=pair;
+  $("deal").replaceChildren(el("p",`${a.icon} ${a.name} (₹${a.price}) + ${b.icon} ${b.name} (₹${b.price}) = ₹${t}`),
+    button("Add both to cart",()=>pair.forEach(p=>{if(!cart.has(p.id))change(p.id,1)}),"buy"));
+}
+function renderGrid(){
+  const q=$("search").value.toLowerCase();
+  const shown=products.filter(p=>p.name.toLowerCase().includes(q));
+  $("grid").replaceChildren(...shown.map(p=>{
+    const d=el("div","","item");
+    d.append(el("i",p.icon),el("p",p.name),el("p","₹"+p.price),button("Add to cart",()=>change(p.id,1),"buy"));
+    return d}));
+  if(!shown.length)$("grid").append(el("p","No products match your search."));
+}
+function renderCart(){
+  let total=0,count=0;
+  const rows=[...cart].map(([id,q])=>{
+    const p=products[id],row=el("div","","line"),ctl=el("span","");
+    total+=p.price*q;count+=q;
+    ctl.append(button("−",()=>change(id,-1))," "+q+" ",button("+",()=>change(id,1)));
+    row.append(el("span",`${p.name} ₹${p.price*q}`),ctl);return row});
+  $("cart").replaceChildren(...(rows.length?rows:[el("p","Your cart is empty.")]),el("p",`Total: ₹${total}`));
+  $("badge").textContent=`🛒 ${count}`;
+  const t=+$("target").value,ids=[...cart.keys()];
+  const unlocked=ids.some((i,n)=>ids.slice(n+1).some(j=>products[i].price+products[j].price===t));
+  $("ok").textContent=unlocked?`Voucher unlocked for ₹${t}!`:"";
+}
+$("target").oninput=()=>{renderDeal();renderCart()};
+$("search").oninput=renderGrid;
+renderDeal();renderGrid();renderCart();
+</script>
+</body>
+</html>
